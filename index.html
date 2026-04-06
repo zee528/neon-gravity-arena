@@ -1,0 +1,207 @@
+<!DOCTYPE html><html>
+<head>
+<meta charset="UTF-8">
+<title>Neon Gravity Arena 3D</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<style>
+body { margin:0; overflow:hidden; background:black; font-family:Arial, sans-serif; }
+button { cursor:pointer; }#menu, #pauseMenu { position:absolute; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.9); display:flex; flex-direction:column; justify-content:center; align-items:center; color:#00ffff; text-align:center; }
+
+.menu-btn { margin:10px; padding:12px 25px; font-size:16px; border:none; border-radius:15px; background:#00ffff; color:black; box-shadow:0 0 20px #00ffff; }
+
+#hud { position:absolute; top:10px; width:100%; text-align:center; color:#00ffff; font-size:18px; text-shadow:0 0 10px #00ffff; display:none; }
+
+#flipBtn { position:absolute; bottom:20px; left:50%; transform:translateX(-50%); padding:12px 30px; font-size:16px; border:none; border-radius:15px; background:#00ffff; color:black; box-shadow:0 0 20px #00ffff; display:none; }
+
+#pauseBtn { position:absolute; top:10px; right:10px; padding:8px 15px; font-size:14px; border:none; border-radius:10px; background:#ff00ff; color:white; box-shadow:0 0 15px #ff00ff; display:none; } </style>
+
+</head>
+<body><div id="menu">
+  <h1>NEON GRAVITY ARENA</h1>
+  <p id="highScoreText"></p>
+  <button class="menu-btn" onclick="startGame()">START GAME</button>
+  <button class="menu-btn" onclick="toggleSound()" id="soundBtn">SOUND: ON</button>
+</div><div id="pauseMenu" style="display:none;">
+  <h2>PAUSED</h2>
+  <button class="menu-btn" onclick="resumeGame()">RESUME</button>
+  <button class="menu-btn" onclick="quitGame()">QUIT</button>
+</div><div id="hud"></div>
+<button id="flipBtn" onclick="flipGravity()">FLIP</button>
+<button id="pauseBtn" onclick="pauseGame()">PAUSE</button><script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script><script>
+let scene, camera, renderer, player;
+let obstacles = [], enemies = [];
+let velocity = 0, gravity = -0.003;
+let score = 0, level = 1;
+let speed = 0.05, maxSpeed = 0.6;
+let gameRunning = false;
+let paused = false;
+let soundOn = true;
+
+const highScoreKey = "neonGravityHighScore";
+
+let audioCtx;
+function initAudio(){
+  if(!audioCtx){
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  }
+}
+
+function beep(freq){
+  if(!soundOn || !audioCtx) return;
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+  osc.connect(gain);
+  gain.connect(audioCtx.destination);
+  osc.frequency.value = freq;
+  osc.start();
+  gain.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + 0.2);
+  osc.stop(audioCtx.currentTime + 0.2);
+}
+
+function init(){
+  scene = new THREE.Scene();
+  camera = new THREE.PerspectiveCamera(75, window.innerWidth/window.innerHeight, 0.1, 1000);
+  renderer = new THREE.WebGLRenderer({ antialias:true });
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  document.body.appendChild(renderer.domElement);
+  camera.position.z = 8;
+
+  scene.add(new THREE.AmbientLight(0xffffff,0.6));
+
+  player = new THREE.Mesh(
+    new THREE.BoxGeometry(1,1,1),
+    new THREE.MeshStandardMaterial({ color:0x00ffff, emissive:0x00ffff })
+  );
+  scene.add(player);
+
+  const floor = new THREE.Mesh(
+    new THREE.BoxGeometry(12,0.5,2),
+    new THREE.MeshStandardMaterial({ color:0xff00ff, emissive:0xff00ff })
+  );
+  floor.position.y = -3;
+  scene.add(floor);
+
+  const ceiling = floor.clone();
+  ceiling.position.y = 3;
+  scene.add(ceiling);
+
+  createObstacle();
+  createEnemy();
+
+  animate();
+}
+
+function createObstacle(){
+  const o = new THREE.Mesh(
+    new THREE.ConeGeometry(0.7,1.5,16),
+    new THREE.MeshStandardMaterial({ color:0xff0000, emissive:0xff0000 })
+  );
+  o.position.set((Math.random()*6)-3, -2.2, -20);
+  scene.add(o);
+  obstacles.push(o);
+}
+
+function createEnemy(){
+  const e = new THREE.Mesh(
+    new THREE.SphereGeometry(0.6,16,16),
+    new THREE.MeshStandardMaterial({ color:0xffff00, emissive:0xffff00 })
+  );
+  e.position.set((Math.random()*6)-3, 2, -30);
+  scene.add(e);
+  enemies.push(e);
+}
+
+function flipGravity(){
+  if(!gameRunning || paused) return;
+  gravity *= -1;
+  velocity = 0;
+  beep(600);
+}
+
+function startGame(){
+  initAudio();
+  document.getElementById("menu").style.display="none";
+  document.getElementById("hud").style.display="block";
+  document.getElementById("flipBtn").style.display="block";
+  document.getElementById("pauseBtn").style.display="block";
+  gameRunning = true;
+  score = 0;
+}
+
+function pauseGame(){
+  if(!gameRunning) return;
+  paused = true;
+  document.getElementById("pauseMenu").style.display="flex";
+}
+
+function resumeGame(){
+  paused = false;
+  document.getElementById("pauseMenu").style.display="none";
+}
+
+function quitGame(){
+  location.reload();
+}
+
+function toggleSound(){
+  soundOn = !soundOn;
+  document.getElementById("soundBtn").innerText =
+    "SOUND: " + (soundOn ? "ON" : "OFF");
+}
+
+function animate(){
+  requestAnimationFrame(animate);
+  if(!gameRunning || paused) return;
+
+  velocity += gravity;
+  player.position.y += velocity;
+
+  if(player.position.y <= -2.5){ player.position.y=-2.5; velocity=0; }
+  if(player.position.y >= 2.5){ player.position.y=2.5; velocity=0; }
+
+  player.rotation.x += 0.02;
+  player.rotation.y += 0.02;
+
+  obstacles.forEach(o=>{
+    o.position.z += speed;
+    if(o.position.z > 5){ o.position.z=-50; score+=5; }
+    if(o.position.distanceTo(player.position)<1) endGame();
+  });
+
+  enemies.forEach(e=>{
+    e.position.z += speed+0.02;
+    if(e.position.z > 5){ e.position.z=-60; score+=10; }
+    if(e.position.distanceTo(player.position)<1) endGame();
+  });
+
+  speed += 0.0005;
+  if(speed>maxSpeed) speed=maxSpeed;
+
+  level = Math.floor(score/100)+1;
+  document.getElementById("hud").innerText =
+    "Score: "+Math.floor(score)+" | Level: "+level;
+
+  renderer.render(scene,camera);
+}
+
+function endGame(){
+  beep(200);
+  gameRunning=false;
+  let highScore = localStorage.getItem(highScoreKey) || 0;
+  if(score > highScore){
+    localStorage.setItem(highScoreKey, Math.floor(score));
+  }
+  alert("Game Over! Score: "+Math.floor(score));
+  location.reload();
+}
+
+function loadHighScore(){
+  const highScore = localStorage.getItem(highScoreKey) || 0;
+  document.getElementById("highScoreText").innerText =
+    "High Score: " + highScore;
+}
+
+loadHighScore();
+init();
+</script></body>
+</html>
